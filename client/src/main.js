@@ -4,6 +4,7 @@ import {
   initGoogleAuth,
   loginAsGuest,
 } from './auth.js';
+import { soundFX } from './audio.js';
 import { Game3D } from './game3d.js';
 import { NetworkClient } from './network.js';
 import {
@@ -104,6 +105,44 @@ const podiumList = document.getElementById('podium-list');
 const btnPodiumLobby = document.getElementById('btn-podium-lobby');
 const btnPodiumWait = document.getElementById('btn-podium-wait');
 
+// Botões de Som / Mudo
+const btnMuteLobby = document.getElementById('btn-mute-lobby');
+const btnMuteHud = document.getElementById('btn-mute-hud');
+
+const ICON_SOUND_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
+const ICON_SOUND_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
+
+function syncMuteButtons() {
+  const muted = soundFX.isMuted;
+  for (const btn of [btnMuteLobby, btnMuteHud]) {
+    if (!btn) continue;
+    btn.classList.toggle('is-muted', muted);
+    btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    btn.title = muted ? 'Ativar som' : 'Silenciar som';
+    const iconSlot = btn.querySelector('.mute-icon');
+    if (iconSlot) iconSlot.innerHTML = muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
+  }
+}
+
+for (const btn of [btnMuteLobby, btnMuteHud]) {
+  if (!btn) continue;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    soundFX.toggleMute();
+    syncMuteButtons();
+    if (!soundFX.isMuted) {
+      soundFX.playClick();
+    }
+  });
+}
+syncMuteButtons();
+
+// Estado de áudio da partida
+let lastRingIndex = 0;
+let lastWarningRing = -1;
+let prevLocalGrounded = true;
+let prevLocalDashing = false;
+
 // Estado da aplicação
 let currentUser = getSavedUser();
 let currentRoom = null;
@@ -146,6 +185,7 @@ function setLobbyBusy(busy, activeBtn = null, message = 'Conectando ao servidor.
 }
 
 btnCancelConnect.addEventListener('click', () => {
+  soundFX.playClick();
   if (pendingCancelFn) {
     pendingCancelFn();
   } else {
@@ -234,12 +274,14 @@ function formatTime(sec) {
 // Eventos de UI — Auth
 btnGuest.addEventListener('click', () => {
   if (isBusy) return;
+  soundFX.playClick();
   currentUser = loginAsGuest(inputNickname.value);
   updateUserUI();
 });
 
 btnLogout.addEventListener('click', () => {
   if (isBusy) return;
+  soundFX.playClick();
   clearUser();
   currentUser = null;
   updateUserUI();
@@ -293,12 +335,14 @@ async function connectAndRun(activeBtn, loadingMsg, action) {
 
 btnQuickPlay.addEventListener('click', () => {
   if (isBusy || !screens.lobby.classList.contains('active')) return;
+  soundFX.playClick();
   const name = ensurePlayerName();
   connectAndRun(btnQuickPlay, 'Buscando Partida Rápida...', () => net.joinPublic(name));
 });
 
 btnCreatePrivate.addEventListener('click', () => {
   if (isBusy || !screens.lobby.classList.contains('active')) return;
+  soundFX.playClick();
   const name = ensurePlayerName();
   connectAndRun(btnCreatePrivate, 'Criando Sala Privada...', () =>
     net.createPrivate(name)
@@ -307,6 +351,7 @@ btnCreatePrivate.addEventListener('click', () => {
 
 btnJoinPrivate.addEventListener('click', () => {
   if (isBusy || !screens.lobby.classList.contains('active')) return;
+  soundFX.playClick();
   const code = inputRoomCode.value.trim().toUpperCase();
   if (code.length !== 4) {
     showToast('Digite um código de sala com 4 letras.');
@@ -320,6 +365,8 @@ btnJoinPrivate.addEventListener('click', () => {
 
 btnLeaveRoom.addEventListener('click', () => {
   if (isBusy) return;
+  soundFX.playClick();
+  soundFX.stopMusic();
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
@@ -329,11 +376,14 @@ btnLeaveRoom.addEventListener('click', () => {
 
 btnStartMatch.addEventListener('click', () => {
   if (btnStartMatch.disabled) return;
+  soundFX.playClick();
   btnStartMatch.disabled = true;
   net.startMatch();
 });
 
 btnPodiumLobby.addEventListener('click', () => {
+  soundFX.playClick();
+  soundFX.stopMusic();
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
@@ -343,6 +393,7 @@ btnPodiumLobby.addEventListener('click', () => {
 });
 
 btnPodiumWait.addEventListener('click', () => {
+  soundFX.playClick();
   showScreen('waiting');
 });
 
@@ -367,10 +418,18 @@ net.on('room_update', (room) => {
 
 net.on('countdown', ({ seconds }) => {
   waitingStatus.textContent = `Partida iniciando em ${seconds}s...`;
+  soundFX.playCountdown(false);
 });
 
 net.on('match_start', (data) => {
   setLobbyBusy(false);
+  lastRingIndex = 0;
+  lastWarningRing = -1;
+  prevLocalGrounded = true;
+  prevLocalDashing = false;
+  soundFX.playCountdown(true);
+  soundFX.startMusic();
+
   game.resetArena(data.ringRadii);
   game.setMatchPlayers(data.players, net.playerId);
   game.setActive(true);
@@ -390,6 +449,16 @@ net.on('match_start', (data) => {
 net.on('state', (state) => {
   game.applyServerState(state);
 
+  if (state.warningRingIndex >= 0 && state.warningRingIndex !== lastWarningRing) {
+    soundFX.playRingWarning();
+  }
+  lastWarningRing = state.warningRingIndex;
+
+  if (state.ringIndex > lastRingIndex) {
+    soundFX.playRingFall();
+    lastRingIndex = state.ringIndex;
+  }
+
   const aliveCount = state.players.filter((p) => p.alive).length;
   hudAlive.textContent = `${aliveCount}/${state.players.length}`;
   hudTimer.textContent = formatTime(state.timeLeft);
@@ -397,6 +466,17 @@ net.on('state', (state) => {
 
   const me = state.players.find((p) => p.id === net.playerId);
   if (me) {
+    if (me.alive) {
+      if (prevLocalGrounded && !me.grounded && me.vy > 1) {
+        soundFX.playJump();
+      }
+      if (!prevLocalDashing && me.dashing) {
+        soundFX.playDash();
+      }
+    }
+    prevLocalGrounded = me.grounded;
+    prevLocalDashing = me.dashing;
+
     hudEliminated.classList.toggle('hidden', me.alive);
     const dashPct = Math.max(0, Math.min(100, (1 - me.dashCooldown / 2.0) * 100));
     hudDashFill.style.width = `${dashPct}%`;
@@ -410,10 +490,12 @@ net.on('state', (state) => {
 net.on('bump', (data) => {
   if (data.aId === net.playerId || data.bId === net.playerId || data.strong) {
     game.triggerBumpShake(data.strong, data.x ?? null, data.z ?? null);
+    soundFX.playBump(data.strong ? 1.35 : 0.85);
   }
 });
 
 net.on('player_eliminated', ({ playerId, name }) => {
+  soundFX.playElimination();
   if (playerId === net.playerId) {
     showToast('Você caiu da arena!');
   } else {
@@ -423,8 +505,10 @@ net.on('player_eliminated', ({ playerId, name }) => {
 
 net.on('match_end', async (data) => {
   game.setActive(false);
+  soundFX.stopMusic();
 
   if (data.winner) {
+    soundFX.playVictory();
     const iWon = data.winner.id === net.playerId;
     podiumTitle.textContent = iWon ? 'Você Venceu!' : `${data.winner.name} Venceu!`;
     podiumSubtitle.textContent = `Partida encerrada em ${data.duration}s`;
@@ -452,6 +536,7 @@ net.on('match_end', async (data) => {
 
 net.on('disconnected', () => {
   setLobbyBusy(false);
+  soundFX.stopMusic();
   if (!screens.lobby.classList.contains('active')) {
     game.setActive(false);
     showToast('Conexão perdida com o servidor.');

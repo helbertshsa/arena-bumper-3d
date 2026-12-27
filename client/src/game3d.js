@@ -42,7 +42,7 @@ export class Game3D {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
@@ -58,7 +58,10 @@ export class Game3D {
 
     this.players = new Map();
     this.particles = [];
+    this.shockwaves = [];
     this.particleGeom = new THREE.SphereGeometry(0.11, 6, 6);
+    this.shockwaveGeom = new THREE.RingGeometry(0.42, 0.56, 24);
+    this.shockwaveGeom.rotateX(-Math.PI / 2);
     this.localPlayerId = null;
 
     this.keys = new Set();
@@ -124,8 +127,8 @@ export class Game3D {
     grid.position.y = -6.5;
     this.scene.add(grid);
 
-    // Estrelas / pontos luminosos sutis no fundo
-    const starCount = 160;
+    // Estrelas / poeira espacial em deriva suave no fundo (limite fixo)
+    const starCount = 140;
     const positions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 80;
@@ -140,8 +143,8 @@ export class Game3D {
       transparent: true,
       opacity: 0.55,
     });
-    const stars = new THREE.Points(starsGeom, starsMat);
-    this.scene.add(stars);
+    this.stars = new THREE.Points(starsGeom, starsMat);
+    this.scene.add(this.stars);
   }
 
   buildArena(radii) {
@@ -232,6 +235,9 @@ export class Game3D {
     for (const p of this.players.values()) {
       this.scene.remove(p.group);
       this.scene.remove(p.shadow);
+      this.scene.remove(p.dashHalo);
+      p.dashHalo.geometry.dispose();
+      p.dashHalo.material.dispose();
     }
     this.players.clear();
   }
@@ -282,17 +288,32 @@ export class Game3D {
       shadow.position.set(pData.x, 0.02, pData.z);
       this.scene.add(shadow);
 
+      // Halo sutil no chão indicando disponibilidade do Dash
+      const haloGeom = new THREE.RingGeometry(0.5, 0.59, 22);
+      haloGeom.rotateX(-Math.PI / 2);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(pData.color),
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      });
+      const dashHalo = new THREE.Mesh(haloGeom, haloMat);
+      dashHalo.position.set(pData.x, 0.03, pData.z);
+      this.scene.add(dashHalo);
+
       this.players.set(pData.id, {
         id: pData.id,
         colorHex: pData.color,
         group,
         bodyMesh,
         shadow,
+        dashHalo,
         targetPos: new THREE.Vector3(pData.x, pData.y, pData.z),
         targetYaw: pData.yaw || 0,
         alive: true,
         grounded: true,
         dashing: false,
+        dashReady: true,
         prevGrounded: true,
         squash: new THREE.Vector3(1, 1, 1),
       });
@@ -311,7 +332,23 @@ export class Game3D {
     this.particles.push({ mesh, vx, vy, vz, life, maxLife: life });
   }
 
+  spawnShockwave(x, z, color = 0x38bdf8, maxScale = 2.6, life = 0.34) {
+    if (this.shockwaves.length >= 24) return;
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.shockwaveGeom, mat);
+    mesh.position.set(x, 0.04, z);
+    this.scene.add(mesh);
+    this.shockwaves.push({ mesh, life, maxLife: life, maxScale });
+  }
+
   spawnImpactParticles(x, z, strong = false) {
+    this.spawnShockwave(x, z, strong ? 0xf472b6 : 0x38bdf8, strong ? 3.4 : 2.1, strong ? 0.38 : 0.28);
     const count = strong ? 14 : 7;
     const color = strong ? 0xf472b6 : 0x38bdf8;
     for (let i = 0; i < count; i++) {
@@ -352,11 +389,15 @@ export class Game3D {
 
       const overPlatform = Math.hypot(sp.x, sp.z) <= currentRadius + 0.15;
       p.shadow.visible = sp.alive && overPlatform;
+      p.dashReady = (sp.dashCooldown || 0) <= 0.05;
+      p.dashHalo.visible = sp.alive && overPlatform;
+      p.dashHalo.material.opacity = p.dashReady ? 0.7 : 0.16;
 
       if (p.prevGrounded && !sp.grounded && sp.vy > 1) {
         p.squash.set(0.8, 1.32, 0.8);
       } else if (!p.prevGrounded && sp.grounded) {
         p.squash.set(1.28, 0.72, 1.28);
+        this.spawnShockwave(sp.x, sp.z, 0x94a3b8, 1.7, 0.24);
       }
       if (!p.dashing && sp.dashing) {
         p.squash.set(0.82, 0.85, 1.35);
@@ -506,17 +547,40 @@ export class Game3D {
         ring.edgeMesh.material.transparent = true;
         ring.edgeMesh.material.opacity = ring.mesh.material.opacity;
       } else if (ring.index === this.warningRingIndex) {
-        const blink = Math.sin(elapsed * 18) > 0;
+        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 18);
+        const blink = pulse > 0.5;
         ring.mesh.material.color.setHex(blink ? 0xef4444 : ring.baseColor);
         ring.edgeMesh.material.color.setHex(blink ? 0xff4444 : 0xf97316);
         ring.edgeMesh.material.emissive.setHex(blink ? 0xef4444 : 0xf97316);
-        ring.edgeMesh.material.emissiveIntensity = blink ? 1.8 : 0.9;
+        ring.edgeMesh.material.emissiveIntensity = 0.9 + pulse * 1.4;
       } else {
+        const breath = 0.65 + Math.sin(elapsed * 2.2 + ring.index * 0.9) * 0.2;
         ring.mesh.material.color.setHex(ring.baseColor);
         ring.edgeMesh.material.color.setHex(ring.edgeColor);
         ring.edgeMesh.material.emissive.setHex(ring.edgeColor);
-        ring.edgeMesh.material.emissiveIntensity = 0.75;
+        ring.edgeMesh.material.emissiveIntensity = breath;
       }
+    }
+
+    // Deriva suave da poeira espacial no fundo
+    if (this.stars) {
+      this.stars.rotation.y += dt * 0.02;
+    }
+
+    // Ondas de choque efêmeras no chão
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        this.scene.remove(sw.mesh);
+        sw.mesh.material.dispose();
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const progress = 1 - sw.life / sw.maxLife;
+      const scale = 0.8 + progress * (sw.maxScale - 0.8);
+      sw.mesh.scale.setScalar(scale);
+      sw.mesh.material.opacity = (1 - progress) * 0.72;
     }
 
     // Partículas (rastro de dash e impacto)
@@ -557,6 +621,10 @@ export class Game3D {
       p.shadow.position.z = p.group.position.z;
       const heightFactor = Math.max(0.45, 1 - Math.max(0, p.group.position.y - 0.5) * 0.2);
       p.shadow.scale.setScalar(heightFactor);
+
+      p.dashHalo.position.x = p.group.position.x;
+      p.dashHalo.position.z = p.group.position.z;
+      p.dashHalo.scale.setScalar(p.dashReady ? 1 + Math.sin(elapsed * 5) * 0.05 : 0.85);
     }
 
     // Tremida leve na câmera ao bater
