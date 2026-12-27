@@ -225,7 +225,7 @@ async function refreshRanking() {
   rows.forEach((row, idx) => {
     const li = document.createElement('li');
     li.className = 'ranking-item';
-    li.innerHTML = `<span>#${idx + 1} ${row.name}</span><strong>${row.wins} vit.</strong>`;
+    li.innerHTML = `<span>#${idx + 1} ${row.name}</span><strong>${row.wins} pts.</strong>`;
     rankingList.appendChild(li);
   });
 }
