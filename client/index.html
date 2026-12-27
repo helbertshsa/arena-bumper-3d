@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Arena Bumper 3D</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Canvas 3D -->
+      <div id="game-container"></div>
+
+      <!-- Notificações rápidas -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- TELA 1: LOBBY -->
+      <section id="screen-lobby" class="screen active">
+        <div class="lobby-wrapper">
+          <header class="brand">
+            <h1>ARENA BUMPER <span>3D</span></h1>
+            <p>Empurre seus rivais para fora dos anéis antes que a arena encolha!</p>
+          </header>
+
+          <div class="lobby-grid">
+            <!-- Coluna Principal: Jogador + Salas -->
+            <div class="card">
+              <div class="auth-box">
+                <div id="user-badge" class="user-badge hidden">
+                  <img id="user-avatar" alt="Avatar" />
+                  <div>
+                    <strong id="user-name-label">Jogador</strong>
+                    <small id="user-status-label">Convidado</small>
+                  </div>
+                  <button id="btn-logout" class="btn-link" type="button">Trocar</button>
+                </div>
+
+                <div id="auth-controls">
+                  <label class="field-label" for="input-nickname">Seu Apelido</label>
+                  <input
+                    id="input-nickname"
+                    type="text"
+                    maxlength="18"
+                    placeholder="Ex: BumperKing"
+                  />
+
+                  <div class="auth-actions">
+                    <button id="btn-guest" class="btn btn-secondary" type="button">
+                      Jogar como Convidado
+                    </button>
+                    <div id="google-btn-slot"></div>
+                  </div>
+                  <p id="auth-hint" class="hint-text"></p>
+                </div>
+              </div>
+
+              <hr class="divider" />
+
+              <div class="room-actions">
+                <button id="btn-quick-play" class="btn btn-primary btn-lg" type="button">
+                  Partida Rápida (Até 6)
+                </button>
+
+                <div class="private-row">
+                  <button id="btn-create-private" class="btn btn-secondary" type="button">
+                    Criar Sala Privada
+                  </button>
+                  <div class="join-private-group">
+                    <input
+                      id="input-room-code"
+                      type="text"
+                      maxlength="4"
+                      placeholder="CÓDIGO"
+                    />
+                    <button id="btn-join-private" class="btn btn-accent" type="button">
+                      Entrar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="controls-info">
+                <span><strong>WASD</strong> Mover</span>
+                <span><strong>Espaço</strong> Pular</span>
+                <span><strong>Shift</strong> Dash (Empurrão)</span>
+              </div>
+            </div>
+
+            <!-- Coluna Ranking Top 5 -->
+            <div class="card ranking-card">
+              <div class="card-header">
+                <h2>Top 5 Ranking</h2>
+                <span id="ranking-source" class="badge">Local</span>
+              </div>
+              <ol id="ranking-list" class="ranking-list"></ol>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELA 2: SALA DE ESPERA -->
+      <section id="screen-waiting" class="screen">
+        <div class="card waiting-card">
+          <div class="waiting-header">
+            <div>
+              <span id="waiting-type-badge" class="badge">Sala Privada</span>
+              <h2>Sala de Espera</h2>
+            </div>
+            <div class="room-code-box">
+              <small>Código da Sala</small>
+              <strong id="waiting-room-code">----</strong>
+            </div>
+          </div>
+
+          <p id="waiting-status" class="waiting-status">
+            Aguardando pelo menos 2 jogadores...
+          </p>
+
+          <ul id="waiting-players" class="player-list"></ul>
+
+          <div class="waiting-footer">
+            <button id="btn-leave-room" class="btn btn-secondary" type="button">
+              Sair da Sala
+            </button>
+            <button id="btn-start-match" class="btn btn-primary" type="button" disabled>
+              Iniciar Partida
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELA 3: HUD DA ARENA 3D -->
+      <section id="screen-hud" class="screen hud-layer">
+        <div class="hud-top">
+          <div class="hud-pill">
+            <span>Vivos</span>
+            <strong id="hud-alive">0/0</strong>
+          </div>
+          <div class="hud-pill hud-timer">
+            <span>Tempo</span>
+            <strong id="hud-timer">01:30</strong>
+          </div>
+          <div class="hud-pill">
+            <span>Sala</span>
+            <strong id="hud-room">----</strong>
+          </div>
+        </div>
+
+        <div id="hud-warning" class="hud-warning hidden">
+          CUIDADO! Anel externo caindo em instantes!
+        </div>
+
+        <div id="hud-eliminated" class="hud-eliminated hidden">
+          Você foi eliminado! Assistindo...
+        </div>
+
+        <div class="hud-bottom">
+          <div class="dash-meter">
+            <span>DASH (Shift)</span>
+            <div class="dash-bar-bg">
+              <div id="hud-dash-fill" class="dash-bar-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controles Mobile -->
+        <div id="mobile-controls" class="mobile-controls">
+          <div id="joystick-zone" class="joystick-zone">
+            <div class="joystick-base">
+              <div id="joystick-stick" class="joystick-stick"></div>
+            </div>
+          </div>
+          <div class="mobile-buttons">
+            <button id="btn-mobile-jump" class="mobile-btn jump" type="button">PULAR</button>
+            <button id="btn-mobile-dash" class="mobile-btn dash" type="button">DASH</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELA 4: PÓDIO -->
+      <section id="screen-podium" class="screen">
+        <div class="card podium-card">
+          <span class="badge">Fim de Partida</span>
+          <h2 id="podium-title">Vitória!</h2>
+          <p id="podium-subtitle" class="podium-subtitle"></p>
+
+          <ol id="podium-list" class="podium-list"></ol>
+
+          <div class="podium-actions">
+            <button id="btn-podium-lobby" class="btn btn-secondary" type="button">
+              Voltar ao Lobby
+            </button>
+            <button id="btn-podium-wait" class="btn btn-primary" type="button">
+              Aguardar Próxima
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
