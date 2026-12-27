@@ -12,6 +12,18 @@ import {
   salvarVitoria,
 } from './ranking.js';
 
+// Detecção de tela touch para adaptar legenda e controles
+if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+  document.body.classList.add('has-touch');
+}
+window.addEventListener(
+  'touchstart',
+  () => {
+    document.body.classList.add('has-touch');
+  },
+  { once: true, passive: true }
+);
+
 // Telas
 const screens = {
   lobby: document.getElementById('screen-lobby'),
@@ -33,8 +45,14 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3200);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3400);
 }
+
+// Overlay de carregamento (Cold start / Conexão)
+const loadingOverlay = document.getElementById('loading-overlay');
+const loadingTitle = document.getElementById('loading-title');
+const loadingSubtitle = document.getElementById('loading-subtitle');
+const btnCancelConnect = document.getElementById('btn-cancel-connect');
 
 // Elementos Auth
 const userBadge = document.getElementById('user-badge');
@@ -77,6 +95,7 @@ const joystickZone = document.getElementById('joystick-zone');
 const joystickStick = document.getElementById('joystick-stick');
 const btnMobileJump = document.getElementById('btn-mobile-jump');
 const btnMobileDash = document.getElementById('btn-mobile-dash');
+const mobileDashCd = document.getElementById('mobile-dash-cd');
 
 // Elementos Pódio
 const podiumTitle = document.getElementById('podium-title');
@@ -88,10 +107,50 @@ const btnPodiumWait = document.getElementById('btn-podium-wait');
 // Estado da aplicação
 let currentUser = getSavedUser();
 let currentRoom = null;
+let isBusy = false;
+let pendingCancelFn = null;
+
+const CONNECT_TIMEOUT_MS = 18000;
+const LOBBY_ACTION_BTNS = [
+  btnQuickPlay,
+  btnCreatePrivate,
+  btnJoinPrivate,
+  btnGuest,
+  btnLogout,
+];
 
 const net = new NetworkClient();
 const game = new Game3D(document.getElementById('game-container'), (input) => {
   net.sendInput(input);
+});
+
+function setLobbyBusy(busy, activeBtn = null, message = 'Conectando ao servidor...') {
+  isBusy = busy;
+  for (const btn of LOBBY_ACTION_BTNS) {
+    if (!btn) continue;
+    btn.disabled = busy;
+    btn.removeAttribute('aria-busy');
+  }
+  if (busy && activeBtn) {
+    activeBtn.setAttribute('aria-busy', 'true');
+  }
+  if (busy) {
+    loadingTitle.textContent = message;
+    loadingSubtitle.textContent =
+      'Aguarde um instante. Se o servidor estiver despertando (cold start), pode levar até 15–20s.';
+    loadingOverlay.classList.remove('hidden');
+  } else {
+    loadingOverlay.classList.add('hidden');
+    pendingCancelFn = null;
+  }
+}
+
+btnCancelConnect.addEventListener('click', () => {
+  if (pendingCancelFn) {
+    pendingCancelFn();
+  } else {
+    setLobbyBusy(false);
+  }
 });
 
 function updateUserUI() {
@@ -174,54 +233,103 @@ function formatTime(sec) {
 
 // Eventos de UI — Auth
 btnGuest.addEventListener('click', () => {
+  if (isBusy) return;
   currentUser = loginAsGuest(inputNickname.value);
   updateUserUI();
 });
 
 btnLogout.addEventListener('click', () => {
+  if (isBusy) return;
   clearUser();
   currentUser = null;
   updateUserUI();
 });
 
-// Eventos de UI — Salas
-async function connectAndRun(action) {
+// Eventos de UI — Salas com lock contra cliques ansiosos e timeout de cold start
+async function connectAndRun(activeBtn, loadingMsg, action) {
+  if (isBusy) return;
+  setLobbyBusy(true, activeBtn, loadingMsg);
+
+  let cancelled = false;
+  let timeoutId = null;
+
   try {
-    await net.connect();
-    action();
+    await new Promise((resolve, reject) => {
+      pendingCancelFn = () => {
+        cancelled = true;
+        clearTimeout(timeoutId);
+        reject(new Error('Conexão cancelada.'));
+      };
+
+      timeoutId = setTimeout(() => {
+        cancelled = true;
+        reject(
+          new Error(
+            'Tempo limite esgotado (servidor demorou para responder). Tente novamente.'
+          )
+        );
+      }, CONNECT_TIMEOUT_MS);
+
+      net
+        .connect()
+        .then(() => {
+          clearTimeout(timeoutId);
+          if (!cancelled) resolve();
+        })
+        .catch((err) => {
+          clearTimeout(timeoutId);
+          if (!cancelled) reject(err);
+        });
+    });
+
+    if (!cancelled) {
+      action();
+    }
   } catch (err) {
+    setLobbyBusy(false);
     showToast(err.message || 'Erro de conexão com o servidor.');
   }
 }
 
 btnQuickPlay.addEventListener('click', () => {
+  if (isBusy || !screens.lobby.classList.contains('active')) return;
   const name = ensurePlayerName();
-  connectAndRun(() => net.joinPublic(name));
+  connectAndRun(btnQuickPlay, 'Buscando Partida Rápida...', () => net.joinPublic(name));
 });
 
 btnCreatePrivate.addEventListener('click', () => {
+  if (isBusy || !screens.lobby.classList.contains('active')) return;
   const name = ensurePlayerName();
-  connectAndRun(() => net.createPrivate(name));
+  connectAndRun(btnCreatePrivate, 'Criando Sala Privada...', () =>
+    net.createPrivate(name)
+  );
 });
 
 btnJoinPrivate.addEventListener('click', () => {
+  if (isBusy || !screens.lobby.classList.contains('active')) return;
   const code = inputRoomCode.value.trim().toUpperCase();
   if (code.length !== 4) {
     showToast('Digite um código de sala com 4 letras.');
     return;
   }
   const name = ensurePlayerName();
-  connectAndRun(() => net.joinPrivate(code, name));
+  connectAndRun(btnJoinPrivate, `Entrando na sala ${code}...`, () =>
+    net.joinPrivate(code, name)
+  );
 });
 
 btnLeaveRoom.addEventListener('click', () => {
+  if (isBusy) return;
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
+  setLobbyBusy(false);
   showScreen('lobby');
 });
 
 btnStartMatch.addEventListener('click', () => {
+  if (btnStartMatch.disabled) return;
+  btnStartMatch.disabled = true;
   net.startMatch();
 });
 
@@ -229,6 +337,7 @@ btnPodiumLobby.addEventListener('click', () => {
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
+  setLobbyBusy(false);
   refreshRanking();
   showScreen('lobby');
 });
@@ -239,10 +348,12 @@ btnPodiumWait.addEventListener('click', () => {
 
 // Eventos de Rede
 net.on('error', (data) => {
+  setLobbyBusy(false);
   showToast(data.message || 'Erro no servidor.');
 });
 
 net.on('joined_room', (room) => {
+  setLobbyBusy(false);
   renderWaitingRoom(room);
   showScreen('waiting');
 });
@@ -259,6 +370,7 @@ net.on('countdown', ({ seconds }) => {
 });
 
 net.on('match_start', (data) => {
+  setLobbyBusy(false);
   game.resetArena(data.ringRadii);
   game.setMatchPlayers(data.players, net.playerId);
   game.setActive(true);
@@ -269,6 +381,8 @@ net.on('match_start', (data) => {
   hudWarning.classList.add('hidden');
   hudEliminated.classList.add('hidden');
   hudDashFill.style.width = '100%';
+  btnMobileDash.classList.remove('cooling');
+  mobileDashCd.textContent = 'PRONTO';
 
   showScreen('hud');
 });
@@ -286,12 +400,16 @@ net.on('state', (state) => {
     hudEliminated.classList.toggle('hidden', me.alive);
     const dashPct = Math.max(0, Math.min(100, (1 - me.dashCooldown / 2.0) * 100));
     hudDashFill.style.width = `${dashPct}%`;
+
+    const cooling = me.dashCooldown > 0.05;
+    btnMobileDash.classList.toggle('cooling', cooling);
+    mobileDashCd.textContent = cooling ? `${me.dashCooldown.toFixed(1)}s` : 'PRONTO';
   }
 });
 
 net.on('bump', (data) => {
   if (data.aId === net.playerId || data.bId === net.playerId || data.strong) {
-    game.triggerBumpShake(data.strong);
+    game.triggerBumpShake(data.strong, data.x ?? null, data.z ?? null);
   }
 });
 
@@ -333,6 +451,7 @@ net.on('match_end', async (data) => {
 });
 
 net.on('disconnected', () => {
+  setLobbyBusy(false);
   if (!screens.lobby.classList.contains('active')) {
     game.setActive(false);
     showToast('Conexão perdida com o servidor.');
@@ -340,9 +459,9 @@ net.on('disconnected', () => {
   }
 });
 
-// Controles Mobile (Joystick + Botões)
+// Controles Mobile (Joystick 360° + Botões)
 let joyTouchId = null;
-const maxJoyRadius = 36;
+const maxJoyRadius = 38;
 
 function updateJoystick(clientX, clientY) {
   const rect = joystickZone.getBoundingClientRect();
@@ -376,10 +495,15 @@ joystickZone.addEventListener('touchmove', (e) => {
   }
 });
 
-function resetJoystick() {
-  joyTouchId = null;
-  joystickStick.style.transform = 'translate(0px, 0px)';
-  game.setMobileMove(0, 0);
+function resetJoystick(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyTouchId) {
+      joyTouchId = null;
+      joystickStick.style.transform = 'translate(0px, 0px)';
+      game.setMobileMove(0, 0);
+      break;
+    }
+  }
 }
 
 joystickZone.addEventListener('touchend', resetJoystick);

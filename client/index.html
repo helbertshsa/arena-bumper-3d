@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Arena Bumper 3D</title>
     <link rel="stylesheet" href="./src/style.css" />
@@ -15,7 +15,21 @@
       <div id="game-container"></div>
 
       <!-- Notificações rápidas -->
-      <div id="toast" class="toast hidden"></div>
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Overlay de Carregamento / Cold Start -->
+      <div id="loading-overlay" class="loading-overlay hidden" role="dialog" aria-modal="true">
+        <div class="card loading-card">
+          <div class="spinner"></div>
+          <h3 id="loading-title">Conectando ao servidor...</h3>
+          <p id="loading-subtitle">
+            Aguarde um instante. Se o servidor estiver despertando, pode levar até 15–20s.
+          </p>
+          <button id="btn-cancel-connect" class="btn btn-secondary" type="button">
+            Cancelar
+          </button>
+        </div>
+      </div>
 
       <!-- TELA 1: LOBBY -->
       <section id="screen-lobby" class="screen active">
@@ -31,7 +45,7 @@
               <div class="auth-box">
                 <div id="user-badge" class="user-badge hidden">
                   <img id="user-avatar" alt="Avatar" />
-                  <div>
+                  <div class="user-meta">
                     <strong id="user-name-label">Jogador</strong>
                     <small id="user-status-label">Convidado</small>
                   </div>
@@ -74,6 +88,7 @@
                       type="text"
                       maxlength="4"
                       placeholder="CÓDIGO"
+                      autocomplete="off"
                     />
                     <button id="btn-join-private" class="btn btn-accent" type="button">
                       Entrar
@@ -82,10 +97,15 @@
                 </div>
               </div>
 
-              <div class="controls-info">
+              <div class="controls-info controls-desktop">
                 <span><strong>WASD</strong> Mover</span>
                 <span><strong>Espaço</strong> Pular</span>
-                <span><strong>Shift</strong> Dash (Empurrão)</span>
+                <span><strong>Ctrl / E / Botão Dir.</strong> Dash (Empurrão)</span>
+              </div>
+              <div class="controls-info controls-touch">
+                <span><strong>Joystick</strong> Mover 360°</span>
+                <span><strong>Pular</strong> Salto</span>
+                <span><strong>Empurrar</strong> Dash</span>
               </div>
             </div>
 
@@ -159,7 +179,7 @@
 
         <div class="hud-bottom">
           <div class="dash-meter">
-            <span>DASH (Shift)</span>
+            <span>DASH (Ctrl / E)</span>
             <div class="dash-bar-bg">
               <div id="hud-dash-fill" class="dash-bar-fill"></div>
             </div>
@@ -174,8 +194,13 @@
             </div>
           </div>
           <div class="mobile-buttons">
-            <button id="btn-mobile-jump" class="mobile-btn jump" type="button">PULAR</button>
-            <button id="btn-mobile-dash" class="mobile-btn dash" type="button">DASH</button>
+            <button id="btn-mobile-jump" class="mobile-btn jump" type="button">
+              <span>PULAR</span>
+            </button>
+            <button id="btn-mobile-dash" class="mobile-btn dash" type="button">
+              <span class="mobile-btn-label">EMPURRAR</span>
+              <span id="mobile-dash-cd" class="mobile-btn-cd"></span>
+            </button>
           </div>
         </div>
       </section>
