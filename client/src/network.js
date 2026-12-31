@@ -89,16 +89,20 @@ export class NetworkClient {
     this.ws.send(JSON.stringify({ type, ...payload }));
   }
 
-  joinPublic(name) {
-    this.send('join_public', { name });
+  joinPublic(name, auth = null, customization = null) {
+    this.send('join_public', { name, auth, customization });
   }
 
-  createPrivate(name) {
-    this.send('create_private', { name });
+  createPrivate(name, auth = null, customization = null) {
+    this.send('create_private', { name, auth, customization });
   }
 
-  joinPrivate(code, name) {
-    this.send('join_private', { code, name });
+  joinPrivate(code, name, auth = null, customization = null) {
+    this.send('join_private', { code, name, auth, customization });
+  }
+
+  updateCustomization(customization) {
+    this.send('update_customization', { customization });
   }
 
   startMatch() {
@@ -109,7 +113,7 @@ export class NetworkClient {
     this.send('leave_room');
   }
 
-  sendInput({ move, jump, dash }) {
-    this.send('input', { move, jump, dash });
+  sendInput({ move, jump, dash, usePower = false }) {
+    this.send('input', { move, jump, dash, usePower });
   }
 }

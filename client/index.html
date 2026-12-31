@@ -74,11 +74,35 @@
                 </div>
               </div>
 
+              <div class="color-picker-block">
+                <span class="field-label">Cor do seu Bumper</span>
+                <div id="lobby-color-picker" class="color-picker"></div>
+              </div>
+
+              <div class="custom-row">
+                <div class="custom-group">
+                  <span class="field-label">Modelo</span>
+                  <div id="lobby-body-picker" class="pill-picker"></div>
+                </div>
+                <div class="custom-group">
+                  <span class="field-label">Chapéu / Cabelo</span>
+                  <div id="lobby-acc-picker" class="pill-picker"></div>
+                </div>
+              </div>
+
+              <p id="guest-ranking-note" class="hint-text guest-note hidden">
+                Modo Convidado: você joga normalmente, mas apenas contas Google pontuam no ranking oficial.
+              </p>
+
               <hr class="divider" />
 
               <div class="room-actions">
                 <button id="btn-quick-play" class="btn btn-primary btn-lg" type="button">
                   Partida Rápida (Até 6)
+                </button>
+
+                <button id="btn-training" class="btn btn-training" type="button">
+                  Modo Treino (vs Bot)
                 </button>
 
                 <div class="private-row">
@@ -103,12 +127,14 @@
               <div class="controls-info controls-desktop">
                 <span><strong>WASD</strong> Mover</span>
                 <span><strong>Espaço</strong> Pular</span>
-                <span><strong>Ctrl / E / Botão Dir.</strong> Dash (Empurrão)</span>
+                <span><strong>Ctrl / E / Botão Dir.</strong> Dash</span>
+                <span><strong>F / Clique Esq.</strong> Poder</span>
               </div>
               <div class="controls-info controls-touch">
                 <span><strong>Joystick</strong> Mover 360°</span>
                 <span><strong>Pular</strong> Salto</span>
                 <span><strong>Empurrar</strong> Dash</span>
+                <span><strong>Poder</strong> Laser</span>
               </div>
             </div>
 
@@ -142,6 +168,21 @@
             Aguardando pelo menos 2 jogadores...
           </p>
 
+          <div class="color-picker-block waiting-colors">
+            <span class="field-label">Escolha sua cor (exclusiva na sala)</span>
+            <div id="waiting-color-picker" class="color-picker"></div>
+            <div class="custom-row">
+              <div class="custom-group">
+                <span class="field-label">Modelo</span>
+                <div id="waiting-body-picker" class="pill-picker"></div>
+              </div>
+              <div class="custom-group">
+                <span class="field-label">Chapéu / Cabelo</span>
+                <div id="waiting-acc-picker" class="pill-picker"></div>
+              </div>
+            </div>
+          </div>
+
           <ul id="waiting-players" class="player-list"></ul>
 
           <div class="waiting-footer">
@@ -157,6 +198,12 @@
 
       <!-- TELA 3: HUD DA ARENA 3D -->
       <section id="screen-hud" class="screen hud-layer">
+        <button id="btn-exit-training" class="btn btn-secondary btn-exit-training hidden" type="button">
+          Sair do Treino
+        </button>
+        <button id="btn-camera-mode" class="btn btn-secondary btn-camera-mode" type="button">
+          Câmera: Arena
+        </button>
         <button id="btn-mute-hud" class="btn-mute btn-mute-hud" type="button" aria-label="Alternar som" title="Som / Mudo">
           <span class="mute-icon"></span>
         </button>
@@ -184,6 +231,9 @@
         </div>
 
         <div class="hud-bottom">
+          <button id="btn-use-power" class="btn btn-power hidden" type="button">
+            USAR PODER: LASER CICLOPE (F)
+          </button>
           <div class="dash-meter">
             <span>DASH (Ctrl / E)</span>
             <div class="dash-bar-bg">
@@ -200,6 +250,10 @@
             </div>
           </div>
           <div class="mobile-buttons">
+            <button id="btn-mobile-power" class="mobile-btn power hidden" type="button">
+              <span>PODER</span>
+              <span class="mobile-btn-cd">LASER</span>
+            </button>
             <button id="btn-mobile-jump" class="mobile-btn jump" type="button">
               <span>PULAR</span>
             </button>
@@ -217,6 +271,7 @@
           <span class="badge">Fim de Partida</span>
           <h2 id="podium-title">Vitória!</h2>
           <p id="podium-subtitle" class="podium-subtitle"></p>
+          <p id="podium-ranking-note" class="hint-text podium-note hidden"></p>
 
           <ol id="podium-list" class="podium-list"></ol>
 
