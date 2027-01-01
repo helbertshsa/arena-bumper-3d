@@ -10,8 +10,8 @@ import {
   BODY_TYPES,
   COLOR_PALETTE,
   getGuestRandomCustomization,
-  getSavedCustomization,
-  saveCustomization,
+  loadProfileCustomization,
+  saveProfileCustomization,
 } from './customization.js';
 import { Game3D } from './game3d.js';
 import { NetworkClient } from './network.js';
@@ -85,7 +85,6 @@ const btnCreatePrivate = document.getElementById('btn-create-private');
 const inputRoomCode = document.getElementById('input-room-code');
 const btnJoinPrivate = document.getElementById('btn-join-private');
 const btnOpenCustomize = document.getElementById('btn-open-customize');
-const guestRankingNote = document.getElementById('guest-ranking-note');
 const rankingList = document.getElementById('ranking-list');
 const rankingSource = document.getElementById('ranking-source');
 
@@ -181,11 +180,34 @@ function getGoogleAccountId() {
   return currentUser.id || currentUser.email || null;
 }
 
-// Estado da aplicação
+// Limpeza cirúrgica de chaves legadas em localStorage/sessionStorage (preserva sb-* do Supabase e preferência de mudo)
+function purgeLegacyStorage() {
+  const isLegacyKey = (key) => {
+    if (!key || key.startsWith('sb-') || key === 'arena_bumper_muted') return false;
+    return (
+      key.startsWith('arena_bumper_') ||
+      key.startsWith('bumper_custom') ||
+      key.startsWith('guest_')
+    );
+  };
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      const toDelete = [];
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (isLegacyKey(k)) toDelete.push(k);
+      }
+      for (const k of toDelete) storage.removeItem(k);
+    } catch {
+      // ignora erro de storage restrito
+    }
+  }
+}
+purgeLegacyStorage();
+
+// Estado da aplicação (em memória)
 let currentUser = getSavedUser();
-let currentCustomization = getGoogleAccountId()
-  ? getSavedCustomization(getGoogleAccountId())
-  : getGuestRandomCustomization();
+let currentCustomization = getGuestRandomCustomization();
 let draftCustomization = { ...currentCustomization };
 let currentRoom = null;
 let trainingMatch = null;
@@ -298,6 +320,11 @@ btnCancelConnect.addEventListener('click', () => {
 
 function updateUserUI() {
   const isGoogleUser = Boolean(getGoogleAccountId());
+  voice.setVoiceAllowed(isGoogleUser);
+  btnVoiceMicWait.classList.toggle('hidden', !isGoogleUser);
+  btnVoiceListenWait.classList.toggle('hidden', !isGoogleUser);
+  syncVoiceButtons();
+
   if (currentUser) {
     userBadge.classList.remove('hidden');
     authControls.classList.add('hidden');
@@ -305,18 +332,14 @@ function updateUserUI() {
     userStatusLabel.textContent = currentUser.isGuest ? 'Convidado' : 'Conta Google';
     userAvatar.style.display = currentUser.avatar ? 'block' : 'none';
     if (currentUser.avatar) userAvatar.src = currentUser.avatar;
-    guestRankingNote.classList.toggle('hidden', isGoogleUser);
     btnOpenCustomize.classList.toggle('hidden', !isGoogleUser);
   } else {
     userBadge.classList.add('hidden');
     authControls.classList.remove('hidden');
-    guestRankingNote.classList.remove('hidden');
     btnOpenCustomize.classList.add('hidden');
   }
 
-  if (isGoogleUser) {
-    currentCustomization = getSavedCustomization(getGoogleAccountId());
-  } else {
+  if (!isGoogleUser) {
     currentCustomization = getGuestRandomCustomization();
   }
 }
@@ -438,7 +461,7 @@ btnCloseCustomize.addEventListener('click', () => {
   closeCustomizeModal();
 });
 
-btnSaveCustomize.addEventListener('click', () => {
+btnSaveCustomize.addEventListener('click', async () => {
   soundFX.playClick();
   const accountId = getGoogleAccountId();
   if (!accountId) {
@@ -446,12 +469,18 @@ btnSaveCustomize.addEventListener('click', () => {
     return;
   }
   currentCustomization = { ...draftCustomization };
-  saveCustomization(currentCustomization, accountId);
+  btnSaveCustomize.disabled = true;
+  await saveProfileCustomization({
+    accountId,
+    name: currentUser?.name,
+    customization: currentCustomization,
+  });
+  btnSaveCustomize.disabled = false;
   if (currentRoom && screens.waiting.classList.contains('active')) {
     net.updateCustomization(currentCustomization);
   }
   closeCustomizeModal();
-  showToast('Personalização salva!');
+  showToast('Personalização salva na nuvem!');
 });
 
 function ensurePlayerName() {
@@ -498,6 +527,8 @@ function renderWaitingRoom(room) {
 
   const isGoogleUser = Boolean(getGoogleAccountId());
   btnWaitingCustomize.classList.toggle('hidden', !isGoogleUser);
+  btnVoiceMicWait.classList.toggle('hidden', !isGoogleUser);
+  btnVoiceListenWait.classList.toggle('hidden', !isGoogleUser);
 
   const meInRoom = room.players.find((p) => p.id === net.playerId);
   if (isGoogleUser && meInRoom?.customization) {
@@ -505,10 +536,14 @@ function renderWaitingRoom(room) {
       ...currentCustomization,
       ...meInRoom.customization,
     };
-    saveCustomization(currentCustomization, getGoogleAccountId());
   }
 
-  voice.setRoomPeers(room.players, net.playerId);
+  if (isGoogleUser) {
+    voice.setRoomPeers(room.players, net.playerId);
+  } else {
+    voice.leaveRoom();
+  }
+  syncVoiceButtons();
 
   const isHost = room.hostId === net.playerId;
   const enoughPlayers = room.players.length >= 2;
@@ -655,6 +690,7 @@ btnExitTraining.addEventListener('click', () => {
     trainingMatch = null;
   }
   game.setActive(false);
+  game.clearPlayers();
   btnExitTraining.classList.add('hidden');
   showScreen('lobby');
 });
@@ -668,6 +704,7 @@ btnLeaveRoom.addEventListener('click', () => {
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
+  game.clearPlayers();
   setLobbyBusy(false);
   showScreen('lobby');
 });
@@ -686,6 +723,7 @@ btnPodiumLobby.addEventListener('click', () => {
     trainingMatch.stop();
     trainingMatch = null;
     game.setActive(false);
+    game.clearPlayers();
     btnExitTraining.classList.add('hidden');
     showScreen('lobby');
     return;
@@ -695,6 +733,7 @@ btnPodiumLobby.addEventListener('click', () => {
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
+  game.clearPlayers();
   setLobbyBusy(false);
   refreshRanking();
   showScreen('lobby');
@@ -753,9 +792,10 @@ function handleMatchStartUI(data, localId, isTraining = false) {
   game.setMatchPlayers(data.players, localId);
   game.setActive(true);
 
+  const showVoiceHud = !isTraining && Boolean(getGoogleAccountId());
   btnExitTraining.classList.toggle('hidden', !isTraining);
-  btnVoiceMicHud.classList.toggle('hidden', isTraining);
-  btnVoiceListenHud.classList.toggle('hidden', isTraining);
+  btnVoiceMicHud.classList.toggle('hidden', !showVoiceHud);
+  btnVoiceListenHud.classList.toggle('hidden', !showVoiceHud);
   btnUsePower.classList.add('hidden');
   btnMobilePower.classList.add('hidden');
   hudRoom.textContent = data.roomId;
@@ -950,11 +990,19 @@ net.on('disconnected', () => {
   soundFX.stopMusic();
   voice.leaveRoom();
   syncVoiceButtons();
+  game.clearPlayers();
   if (!screens.lobby.classList.contains('active')) {
     game.setActive(false);
     showToast('Conexão perdida com o servidor.');
     showScreen('lobby');
   }
+});
+
+// Garante saída limpa ao fechar/recarregar aba (evita fantasma ou socket órfão)
+window.addEventListener('pagehide', () => {
+  voice.leaveRoom();
+  net.leaveRoom();
+  net.disconnect();
 });
 
 // Controles Mobile (Joystick 360° + Botões)
@@ -1026,9 +1074,18 @@ refreshRanking();
 initGoogleAuth({
   buttonContainer: googleBtnSlot,
   hintElement: authHint,
-  onLogin: (user) => {
+  onLogin: async (user) => {
     currentUser = user;
     updateUserUI();
+    const accountId = getGoogleAccountId();
+    if (accountId) {
+      currentCustomization = await loadProfileCustomization(accountId);
+      if (!customizeModal.classList.contains('hidden')) {
+        draftCustomization = { ...currentCustomization };
+        preview3D.setCustomization(draftCustomization);
+        renderCustomizeModalPickers();
+      }
+    }
     showToast(`Bem-vindo, ${user.name}!`);
   },
 });

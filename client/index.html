@@ -98,6 +98,7 @@
                     id="input-nickname"
                     type="text"
                     maxlength="18"
+                    autocomplete="off"
                     placeholder="Ex: BumperKing"
                   />
 
@@ -115,9 +116,6 @@
                 <button id="btn-open-customize" class="btn btn-secondary hidden" type="button">
                   Personalizar Bumper
                 </button>
-                <p id="guest-ranking-note" class="hint-text guest-note hidden">
-                  Modo Convidado: você joga com esfera aleatória e não pontua no ranking oficial. Entre com Google para personalizar e pontuar.
-                </p>
               </div>
 
               <hr class="divider" />
@@ -199,10 +197,10 @@
             <button id="btn-waiting-customize" class="btn btn-secondary btn-sm hidden" type="button">
               Personalizar Bumper
             </button>
-            <button id="btn-voice-mic-wait" class="btn btn-secondary btn-sm" type="button">
+            <button id="btn-voice-mic-wait" class="btn btn-secondary btn-sm hidden" type="button">
               Mic: Off
             </button>
-            <button id="btn-voice-listen-wait" class="btn btn-secondary btn-sm" type="button">
+            <button id="btn-voice-listen-wait" class="btn btn-secondary btn-sm hidden" type="button">
               Ouvir Voz: On
             </button>
           </div>
@@ -245,10 +243,10 @@
           </div>
 
           <div class="hud-right">
-            <button id="btn-voice-mic" class="btn btn-secondary btn-sm" type="button" title="Ativar/Desativar Microfone">
+            <button id="btn-voice-mic" class="btn btn-secondary btn-sm hidden" type="button" title="Ativar/Desativar Microfone">
               Mic: Off
             </button>
-            <button id="btn-voice-listen" class="btn btn-secondary btn-sm" type="button" title="Ouvir/Silenciar Voz">
+            <button id="btn-voice-listen" class="btn btn-secondary btn-sm hidden" type="button" title="Ouvir/Silenciar Voz">
               Voz: On
             </button>
             <button id="btn-camera-mode" class="btn btn-secondary btn-sm" type="button" title="Alternar Câmera (C)">

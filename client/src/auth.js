@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'arena_bumper_user';
+let inMemoryUser = null;
 
 function decodeJwtPayload(token) {
   const part = token.split('.')[1];
@@ -29,26 +29,21 @@ function loadScript(src) {
 }
 
 export function getSavedUser() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return inMemoryUser;
 }
 
 export function saveUser(user) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  inMemoryUser = user || null;
 }
 
 export function clearUser() {
-  localStorage.removeItem(STORAGE_KEY);
+  inMemoryUser = null;
 }
 
 export function loginAsGuest(nickname) {
   const clean = (nickname || '').trim() || `Convidado_${Math.floor(100 + Math.random() * 900)}`;
   const user = {
-    id: `guest_${Date.now()}`,
+    id: `guest_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
     name: clean.slice(0, 18),
     isGuest: true,
     avatar: '',
@@ -59,12 +54,11 @@ export function loginAsGuest(nickname) {
 
 export async function initGoogleAuth({ buttonContainer, hintElement, onLogin }) {
   const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
-  const currentOrigin = window.location.origin;
 
   if (!clientId) {
     if (hintElement) {
       hintElement.textContent =
-        'Login Google desativado (VITE_GOOGLE_CLIENT_ID vazio). Use "Jogar como Convidado".';
+        'Convidado joga com esfera aleatória, sem ranking e sem chat de voz. Conta Google libera personalização na nuvem, pontuação e voz.';
     }
     return;
   }
@@ -92,13 +86,13 @@ export async function initGoogleAuth({ buttonContainer, hintElement, onLogin }) 
           onLogin(user);
         } catch {
           if (hintElement) {
-            hintElement.textContent = 'Não foi possível ler os dados da conta Google.';
+            hintElement.textContent = 'Não foi possível concluir o login Google. Tente novamente.';
           }
         }
       },
       error_callback: () => {
         if (hintElement) {
-          hintElement.textContent = `Erro no login Google. Verifique se a origem "${currentOrigin}" está autorizada no Google Cloud Console.`;
+          hintElement.textContent = 'Não foi possível abrir o login Google agora. Tente novamente ou jogue como Convidado.';
         }
       },
     });
@@ -114,11 +108,13 @@ export async function initGoogleAuth({ buttonContainer, hintElement, onLogin }) 
     }
 
     if (hintElement) {
-      hintElement.textContent = `Login Google pronto para ${currentOrigin}. Se aparecer erro de origem, autorize este domínio no Google Cloud Console.`;
+      hintElement.textContent =
+        'Convidado joga com esfera aleatória, sem ranking e sem chat de voz. Conta Google libera personalização salva na nuvem, pontuação e voz.';
     }
   } catch {
     if (hintElement) {
-      hintElement.textContent = `Não foi possível iniciar o Google Login em "${currentOrigin}". Verifique sua conexão ou as origens autorizadas no Google Cloud Console.`;
+      hintElement.textContent =
+        'Login Google indisponível no momento. Você pode jogar como Convidado normalmente.';
     }
   }
 }

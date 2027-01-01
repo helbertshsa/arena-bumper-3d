@@ -124,4 +124,15 @@ export class NetworkClient {
   sendVoiceSpeaking(speaking) {
     this.send('voice_speaking', { speaking: Boolean(speaking) });
   }
+
+  disconnect() {
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignora
+      }
+      this.ws = null;
+    }
+  }
 }

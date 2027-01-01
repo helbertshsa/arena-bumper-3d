@@ -199,12 +199,28 @@ function createRoom(id, isPublic) {
   return room;
 }
 
+function getActivePlayersCount(room) {
+  let count = 0;
+  for (const p of room.players.values()) {
+    if (!p.disconnected) count++;
+  }
+  return count;
+}
+
+function purgeDisconnectedPlayers(room) {
+  for (const [pid, p] of room.players.entries()) {
+    if (p.disconnected) {
+      room.players.delete(pid);
+    }
+  }
+}
+
 function findOrCreatePublicRoom() {
   for (const room of rooms.values()) {
     if (
       room.isPublic &&
       room.state === 'waiting' &&
-      room.players.size < MAX_PUBLIC_PLAYERS
+      getActivePlayersCount(room) < MAX_PUBLIC_PLAYERS
     ) {
       return room;
     }
@@ -323,13 +339,13 @@ function cancelPublicCountdown(room) {
 
 function startPublicCountdownIfReady(room) {
   if (!room.isPublic || room.state !== 'waiting') return;
-  if (room.players.size < 2 || room.countdownInterval) return;
+  if (getActivePlayersCount(room) < 2 || room.countdownInterval) return;
 
   room.countdownSeconds = PUBLIC_COUNTDOWN_SECONDS;
   broadcastRoom(room, 'countdown', { seconds: room.countdownSeconds });
 
   room.countdownInterval = setInterval(() => {
-    if (room.state !== 'waiting' || room.players.size < 2) {
+    if (room.state !== 'waiting' || getActivePlayersCount(room) < 2) {
       cancelPublicCountdown(room);
       return;
     }
@@ -346,6 +362,7 @@ function startPublicCountdownIfReady(room) {
 }
 
 function startMatch(room) {
+  purgeDisconnectedPlayers(room);
   if (room.state !== 'waiting' || room.players.size < 2) return;
   if (room.countdownInterval) {
     clearInterval(room.countdownInterval);
@@ -1088,12 +1105,14 @@ wss.on('connection', (ws) => {
       case 'voice_offer':
       case 'voice_answer':
       case 'voice_ice': {
+        if (meta.isGuest) return;
         const room = meta.roomId ? rooms.get(meta.roomId) : null;
         if (!room || !data.targetId) return;
         for (const [targetWs, targetMeta] of clients.entries()) {
           if (
             targetMeta.roomId === room.id &&
             targetMeta.playerId === data.targetId &&
+            !targetMeta.isGuest &&
             targetWs.readyState === targetWs.OPEN
           ) {
             sendToClient(targetWs, data.type, {
@@ -1109,12 +1128,23 @@ wss.on('connection', (ws) => {
       }
 
       case 'voice_speaking': {
+        if (meta.isGuest) return;
         const room = meta.roomId ? rooms.get(meta.roomId) : null;
         if (!room) return;
-        broadcastRoom(room, 'voice_speaking', {
+        const msg = JSON.stringify({
+          type: 'voice_speaking',
           playerId,
           speaking: Boolean(data.speaking),
         });
+        for (const [targetWs, targetMeta] of clients.entries()) {
+          if (
+            targetMeta.roomId === room.id &&
+            !targetMeta.isGuest &&
+            targetWs.readyState === targetWs.OPEN
+          ) {
+            targetWs.send(msg);
+          }
+        }
         break;
       }
 
@@ -1125,7 +1155,7 @@ wss.on('connection', (ws) => {
           sendToClient(ws, 'error', { message: 'Apenas o anfitrião pode iniciar.' });
           return;
         }
-        if (room.players.size < 2) {
+        if (getActivePlayersCount(room) < 2) {
           sendToClient(ws, 'error', { message: 'São necessários pelo menos 2 jogadores.' });
           return;
         }

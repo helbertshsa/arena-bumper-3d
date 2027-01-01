@@ -11,6 +11,7 @@ export class VoiceChatManager {
 
     this.micEnabled = false;
     this.listenEnabled = true;
+    this.voiceAllowed = false;
     this.inRoom = false;
 
     this.localStream = null;
@@ -27,11 +28,12 @@ export class VoiceChatManager {
 
   bindNetworkSignals() {
     this.net.on('voice_offer', async ({ fromId, offer }) => {
-      if (!this.inRoom || !fromId || !offer) return;
+      if (!this.voiceAllowed || !this.inRoom || !fromId || !offer) return;
       await this.handleOffer(fromId, offer);
     });
 
     this.net.on('voice_answer', async ({ fromId, answer }) => {
+      if (!this.voiceAllowed) return;
       const peer = this.peers.get(fromId);
       if (!peer || !answer) return;
       try {
@@ -42,6 +44,7 @@ export class VoiceChatManager {
     });
 
     this.net.on('voice_ice', async ({ fromId, candidate }) => {
+      if (!this.voiceAllowed) return;
       const peer = this.peers.get(fromId);
       if (!peer || !candidate) return;
       try {
@@ -52,15 +55,28 @@ export class VoiceChatManager {
     });
 
     this.net.on('voice_speaking', ({ playerId, speaking }) => {
-      if (!this.inRoom || !playerId) return;
+      if (!this.voiceAllowed || !this.inRoom || !playerId) return;
       this.onSpeakingChange?.(playerId, Boolean(speaking));
     });
   }
 
+  setVoiceAllowed(allowed) {
+    this.voiceAllowed = Boolean(allowed);
+    if (!this.voiceAllowed) {
+      this.leaveRoom();
+    }
+  }
+
   setRoomPeers(playersList = [], localId) {
+    if (!this.voiceAllowed) {
+      this.leaveRoom();
+      return;
+    }
     this.inRoom = true;
     const nextIds = new Set(
-      playersList.filter((p) => p.id !== localId && !p.disconnected).map((p) => p.id)
+      playersList
+        .filter((p) => p.id !== localId && !p.disconnected && !p.isGuest)
+        .map((p) => p.id)
     );
 
     // Fecha conexões de quem saiu
@@ -102,6 +118,13 @@ export class VoiceChatManager {
   }
 
   async setMicEnabled(enabled) {
+    if (!this.voiceAllowed) {
+      this.micEnabled = false;
+      if (enabled) {
+        this.onStatusMessage?.('Chat de voz disponível apenas para contas Google.');
+      }
+      return false;
+    }
     if (!enabled) {
       this.micEnabled = false;
       this.stopLocalMonitor();
