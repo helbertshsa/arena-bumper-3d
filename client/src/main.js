@@ -9,17 +9,20 @@ import {
   ACCESSORIES,
   BODY_TYPES,
   COLOR_PALETTE,
+  getGuestRandomCustomization,
   getSavedCustomization,
   saveCustomization,
 } from './customization.js';
 import { Game3D } from './game3d.js';
 import { NetworkClient } from './network.js';
+import { AvatarPreview3D } from './preview3d.js';
 import {
   buscarRanking,
   isSupabaseRankingEnabled,
   salvarVitoria,
 } from './ranking.js';
 import { TrainingMatch } from './training.js';
+import { VoiceChatManager } from './voice.js';
 
 // Detecção de tela touch para adaptar legenda e controles
 if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
@@ -81,26 +84,35 @@ const btnTraining = document.getElementById('btn-training');
 const btnCreatePrivate = document.getElementById('btn-create-private');
 const inputRoomCode = document.getElementById('input-room-code');
 const btnJoinPrivate = document.getElementById('btn-join-private');
-const lobbyColorPicker = document.getElementById('lobby-color-picker');
-const lobbyBodyPicker = document.getElementById('lobby-body-picker');
-const lobbyAccPicker = document.getElementById('lobby-acc-picker');
+const btnOpenCustomize = document.getElementById('btn-open-customize');
 const guestRankingNote = document.getElementById('guest-ranking-note');
 const rankingList = document.getElementById('ranking-list');
 const rankingSource = document.getElementById('ranking-source');
+
+// Elementos Modal de Personalização
+const customizeModal = document.getElementById('customize-modal');
+const btnCloseCustomize = document.getElementById('btn-close-customize');
+const btnSaveCustomize = document.getElementById('btn-save-customize');
+const preview3dContainer = document.getElementById('customize-preview-3d');
+const modalColorPicker = document.getElementById('modal-color-picker');
+const modalBodyPicker = document.getElementById('modal-body-picker');
+const modalAccPicker = document.getElementById('modal-acc-picker');
 
 // Elementos Sala de Espera
 const waitingTypeBadge = document.getElementById('waiting-type-badge');
 const waitingRoomCode = document.getElementById('waiting-room-code');
 const waitingStatus = document.getElementById('waiting-status');
-const waitingColorPicker = document.getElementById('waiting-color-picker');
-const waitingBodyPicker = document.getElementById('waiting-body-picker');
-const waitingAccPicker = document.getElementById('waiting-acc-picker');
+const btnWaitingCustomize = document.getElementById('btn-waiting-customize');
+const btnVoiceMicWait = document.getElementById('btn-voice-mic-wait');
+const btnVoiceListenWait = document.getElementById('btn-voice-listen-wait');
 const waitingPlayers = document.getElementById('waiting-players');
 const btnLeaveRoom = document.getElementById('btn-leave-room');
 const btnStartMatch = document.getElementById('btn-start-match');
 
 // Elementos HUD
 const btnExitTraining = document.getElementById('btn-exit-training');
+const btnVoiceMicHud = document.getElementById('btn-voice-mic');
+const btnVoiceListenHud = document.getElementById('btn-voice-listen');
 const btnCameraMode = document.getElementById('btn-camera-mode');
 const btnUsePower = document.getElementById('btn-use-power');
 const hudAlive = document.getElementById('hud-alive');
@@ -164,9 +176,17 @@ let lastWarningRing = -1;
 let prevLocalGrounded = true;
 let prevLocalDashing = false;
 
+function getGoogleAccountId() {
+  if (!currentUser || currentUser.isGuest !== false) return null;
+  return currentUser.id || currentUser.email || null;
+}
+
 // Estado da aplicação
 let currentUser = getSavedUser();
-let currentCustomization = getSavedCustomization();
+let currentCustomization = getGoogleAccountId()
+  ? getSavedCustomization(getGoogleAccountId())
+  : getGuestRandomCustomization();
+let draftCustomization = { ...currentCustomization };
 let currentRoom = null;
 let trainingMatch = null;
 let isBusy = false;
@@ -181,16 +201,70 @@ const LOBBY_ACTION_BTNS = [
   btnJoinPrivate,
   btnGuest,
   btnLogout,
+  btnOpenCustomize,
 ];
 
 const net = new NetworkClient();
-const game = new Game3D(document.getElementById('game-container'), (input) => {
-  if (trainingMatch?.running) {
-    trainingMatch.setLocalInput(input);
-  } else {
-    net.sendInput(input);
+const game = new Game3D(
+  document.getElementById('game-container'),
+  (input) => {
+    if (trainingMatch?.running) {
+      trainingMatch.setLocalInput(input);
+    } else {
+      net.sendInput(input);
+    }
+  },
+  (mode) => {
+    btnCameraMode.textContent = mode === 'third_person' ? 'Câmera: 3ª Pessoa' : 'Câmera: Arena';
   }
+);
+
+const preview3D = new AvatarPreview3D(preview3dContainer);
+const voice = new VoiceChatManager(net, {
+  onSpeakingChange: (playerId, speaking) => {
+    game.setPlayerSpeaking(playerId, speaking);
+  },
+  onStatusMessage: (msg) => {
+    showToast(msg);
+  },
 });
+
+function syncVoiceButtons() {
+  const micOn = voice.micEnabled;
+  const listenOn = voice.listenEnabled;
+
+  for (const btn of [btnVoiceMicWait, btnVoiceMicHud]) {
+    if (!btn) continue;
+    btn.textContent = micOn ? 'Mic: On' : 'Mic: Off';
+    btn.classList.toggle('btn-voice-on', micOn);
+  }
+  for (const btn of [btnVoiceListenWait, btnVoiceListenHud]) {
+    if (!btn) continue;
+    btn.textContent = btn === btnVoiceListenWait
+      ? (listenOn ? 'Ouvir Voz: On' : 'Ouvir Voz: Mudo')
+      : (listenOn ? 'Voz: On' : 'Voz: Mudo');
+    btn.classList.toggle('btn-voice-muted', !listenOn);
+  }
+}
+
+for (const btn of [btnVoiceMicWait, btnVoiceMicHud]) {
+  btn?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    soundFX.playClick();
+    await voice.setMicEnabled(!voice.micEnabled);
+    syncVoiceButtons();
+  });
+}
+
+for (const btn of [btnVoiceListenWait, btnVoiceListenHud]) {
+  btn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    soundFX.playClick();
+    voice.setListenEnabled(!voice.listenEnabled);
+    syncVoiceButtons();
+  });
+}
+syncVoiceButtons();
 
 function setLobbyBusy(busy, activeBtn = null, message = 'Conectando ao servidor...') {
   isBusy = busy;
@@ -223,6 +297,7 @@ btnCancelConnect.addEventListener('click', () => {
 });
 
 function updateUserUI() {
+  const isGoogleUser = Boolean(getGoogleAccountId());
   if (currentUser) {
     userBadge.classList.remove('hidden');
     authControls.classList.add('hidden');
@@ -230,19 +305,27 @@ function updateUserUI() {
     userStatusLabel.textContent = currentUser.isGuest ? 'Convidado' : 'Conta Google';
     userAvatar.style.display = currentUser.avatar ? 'block' : 'none';
     if (currentUser.avatar) userAvatar.src = currentUser.avatar;
-    guestRankingNote.classList.toggle('hidden', !currentUser.isGuest);
+    guestRankingNote.classList.toggle('hidden', isGoogleUser);
+    btnOpenCustomize.classList.toggle('hidden', !isGoogleUser);
   } else {
     userBadge.classList.add('hidden');
     authControls.classList.remove('hidden');
     guestRankingNote.classList.remove('hidden');
+    btnOpenCustomize.classList.add('hidden');
+  }
+
+  if (isGoogleUser) {
+    currentCustomization = getSavedCustomization(getGoogleAccountId());
+  } else {
+    currentCustomization = getGuestRandomCustomization();
   }
 }
 
 function getAuthPayload() {
-  const isGuest = !currentUser || currentUser.isGuest !== false;
+  const accountId = getGoogleAccountId();
   return {
-    isGuest,
-    accountId: !isGuest ? currentUser.id || currentUser.email || null : null,
+    isGuest: !accountId,
+    accountId,
   };
 }
 
@@ -290,28 +373,86 @@ function renderPillPicker(container, items, selectedId, onSelect) {
   }
 }
 
-function renderLobbyColorPicker() {
+function renderCustomizeModalPickers(takenColorIds = new Set()) {
   renderColorPicker(
-    lobbyColorPicker,
-    currentCustomization.colorId,
-    new Set(),
+    modalColorPicker,
+    draftCustomization.colorId,
+    takenColorIds,
     (colorId) => {
-      currentCustomization = { ...currentCustomization, colorId };
-      saveCustomization(currentCustomization);
-      renderLobbyColorPicker();
+      draftCustomization = { ...draftCustomization, colorId };
+      preview3D.setCustomization(draftCustomization);
+      renderCustomizeModalPickers(takenColorIds);
     }
   );
-  renderPillPicker(lobbyBodyPicker, BODY_TYPES, currentCustomization.bodyType, (bodyType) => {
-    currentCustomization = { ...currentCustomization, bodyType };
-    saveCustomization(currentCustomization);
-    renderLobbyColorPicker();
+  renderPillPicker(modalBodyPicker, BODY_TYPES, draftCustomization.bodyType, (bodyType) => {
+    draftCustomization = { ...draftCustomization, bodyType };
+    preview3D.setCustomization(draftCustomization);
+    renderCustomizeModalPickers(takenColorIds);
   });
-  renderPillPicker(lobbyAccPicker, ACCESSORIES, currentCustomization.accessoryId, (accessoryId) => {
-    currentCustomization = { ...currentCustomization, accessoryId };
-    saveCustomization(currentCustomization);
-    renderLobbyColorPicker();
+  renderPillPicker(modalAccPicker, ACCESSORIES, draftCustomization.accessoryId, (accessoryId) => {
+    draftCustomization = { ...draftCustomization, accessoryId };
+    preview3D.setCustomization(draftCustomization);
+    renderCustomizeModalPickers(takenColorIds);
   });
 }
+
+function openCustomizeModal() {
+  const accountId = getGoogleAccountId();
+  if (!accountId) {
+    showToast('Entre com Google para personalizar seu Bumper.');
+    return;
+  }
+  draftCustomization = { ...currentCustomization };
+  const takenColorIds = new Set();
+  if (currentRoom && screens.waiting.classList.contains('active')) {
+    for (const p of currentRoom.players) {
+      if (p.id !== net.playerId && p.customization?.colorId) {
+        takenColorIds.add(p.customization.colorId);
+      }
+    }
+  }
+  customizeModal.classList.remove('hidden');
+  preview3D.setCustomization(draftCustomization);
+  preview3D.setVisible(true);
+  renderCustomizeModalPickers(takenColorIds);
+}
+
+function closeCustomizeModal() {
+  customizeModal.classList.add('hidden');
+  preview3D.setVisible(false);
+}
+
+btnOpenCustomize.addEventListener('click', () => {
+  if (isBusy) return;
+  soundFX.playClick();
+  openCustomizeModal();
+});
+
+btnWaitingCustomize.addEventListener('click', () => {
+  soundFX.playClick();
+  openCustomizeModal();
+});
+
+btnCloseCustomize.addEventListener('click', () => {
+  soundFX.playClick();
+  closeCustomizeModal();
+});
+
+btnSaveCustomize.addEventListener('click', () => {
+  soundFX.playClick();
+  const accountId = getGoogleAccountId();
+  if (!accountId) {
+    closeCustomizeModal();
+    return;
+  }
+  currentCustomization = { ...draftCustomization };
+  saveCustomization(currentCustomization, accountId);
+  if (currentRoom && screens.waiting.classList.contains('active')) {
+    net.updateCustomization(currentCustomization);
+  }
+  closeCustomizeModal();
+  showToast('Personalização salva!');
+});
 
 function ensurePlayerName() {
   if (currentUser?.name) return currentUser.name;
@@ -355,54 +496,19 @@ function renderWaitingRoom(room) {
     waitingPlayers.appendChild(li);
   });
 
+  const isGoogleUser = Boolean(getGoogleAccountId());
+  btnWaitingCustomize.classList.toggle('hidden', !isGoogleUser);
+
   const meInRoom = room.players.find((p) => p.id === net.playerId);
-  if (meInRoom?.customization) {
+  if (isGoogleUser && meInRoom?.customization) {
     currentCustomization = {
       ...currentCustomization,
       ...meInRoom.customization,
     };
-    saveCustomization(currentCustomization);
-    renderLobbyColorPicker();
+    saveCustomization(currentCustomization, getGoogleAccountId());
   }
 
-  const takenColorIds = new Set(
-    room.players
-      .filter((p) => p.id !== net.playerId && p.customization?.colorId)
-      .map((p) => p.customization.colorId)
-  );
-  renderColorPicker(
-    waitingColorPicker,
-    meInRoom?.customization?.colorId || currentCustomization.colorId,
-    takenColorIds,
-    (colorId) => {
-      const next = { ...currentCustomization, colorId };
-      currentCustomization = next;
-      saveCustomization(next);
-      net.updateCustomization(next);
-    }
-  );
-  renderPillPicker(
-    waitingBodyPicker,
-    BODY_TYPES,
-    meInRoom?.customization?.bodyType || currentCustomization.bodyType,
-    (bodyType) => {
-      const next = { ...currentCustomization, bodyType };
-      currentCustomization = next;
-      saveCustomization(next);
-      net.updateCustomization(next);
-    }
-  );
-  renderPillPicker(
-    waitingAccPicker,
-    ACCESSORIES,
-    meInRoom?.customization?.accessoryId || currentCustomization.accessoryId,
-    (accessoryId) => {
-      const next = { ...currentCustomization, accessoryId };
-      currentCustomization = next;
-      saveCustomization(next);
-      net.updateCustomization(next);
-    }
-  );
+  voice.setRoomPeers(room.players, net.playerId);
 
   const isHost = room.hostId === net.playerId;
   const enoughPlayers = room.players.length >= 2;
@@ -557,6 +663,8 @@ btnLeaveRoom.addEventListener('click', () => {
   if (isBusy) return;
   soundFX.playClick();
   soundFX.stopMusic();
+  voice.leaveRoom();
+  syncVoiceButtons();
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
@@ -582,6 +690,8 @@ btnPodiumLobby.addEventListener('click', () => {
     showScreen('lobby');
     return;
   }
+  voice.leaveRoom();
+  syncVoiceButtons();
   net.leaveRoom();
   currentRoom = null;
   game.setActive(false);
@@ -644,6 +754,8 @@ function handleMatchStartUI(data, localId, isTraining = false) {
   game.setActive(true);
 
   btnExitTraining.classList.toggle('hidden', !isTraining);
+  btnVoiceMicHud.classList.toggle('hidden', isTraining);
+  btnVoiceListenHud.classList.toggle('hidden', isTraining);
   btnUsePower.classList.add('hidden');
   btnMobilePower.classList.add('hidden');
   hudRoom.textContent = data.roomId;
@@ -836,6 +948,8 @@ net.on('match_end', async (data) => {
 net.on('disconnected', () => {
   setLobbyBusy(false);
   soundFX.stopMusic();
+  voice.leaveRoom();
+  syncVoiceButtons();
   if (!screens.lobby.classList.contains('active')) {
     game.setActive(false);
     showToast('Conexão perdida com o servidor.');
@@ -908,7 +1022,6 @@ btnMobileDash.addEventListener('touchstart', (e) => {
 
 // Inicialização
 updateUserUI();
-renderLobbyColorPicker();
 refreshRanking();
 initGoogleAuth({
   buttonContainer: googleBtnSlot,

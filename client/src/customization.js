@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'arena_bumper_customization';
+const STORAGE_PREFIX = 'arena_bumper_customization';
 
 export const COLOR_PALETTE = [
   { id: 'sky', name: 'Azul', hex: '#38bdf8' },
@@ -34,9 +34,25 @@ export function getColorHex(colorId) {
   return COLOR_PALETTE.find((c) => c.id === colorId)?.hex || COLOR_PALETTE[0].hex;
 }
 
-export function getSavedCustomization() {
+export function getGuestRandomCustomization() {
+  const randomColor = COLOR_PALETTE[Math.floor(Math.random() * COLOR_PALETTE.length)];
+  return {
+    colorId: randomColor.id,
+    bodyType: 'sphere',
+    accessoryId: 'none',
+  };
+}
+
+function getStorageKey(accountId) {
+  return accountId ? `${STORAGE_PREFIX}_${accountId}` : STORAGE_PREFIX;
+}
+
+export function getSavedCustomization(accountId = null) {
+  if (!accountId) {
+    return getGuestRandomCustomization();
+  }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKey(accountId));
     if (!raw) return { ...DEFAULT_CUSTOMIZATION };
     const parsed = JSON.parse(raw);
     const validColor = COLOR_PALETTE.some((c) => c.id === parsed.colorId)
@@ -58,9 +74,10 @@ export function getSavedCustomization() {
   }
 }
 
-export function saveCustomization(custom) {
+export function saveCustomization(custom, accountId = null) {
+  if (!accountId) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(custom));
+    localStorage.setItem(getStorageKey(accountId), JSON.stringify(custom));
   } catch {
     // ignora erro de storage
   }

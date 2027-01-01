@@ -31,9 +31,46 @@
         </div>
       </div>
 
+      <!-- Modal de Personalização com Preview 3D (apenas conta Google) -->
+      <div id="customize-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+        <div class="card customize-modal-card">
+          <div class="modal-header">
+            <h2>Personalizar Bumper</h2>
+            <button id="btn-close-customize" class="btn-link" type="button">Fechar</button>
+          </div>
+
+          <div class="customize-layout">
+            <div id="customize-preview-3d" class="preview-3d-box"></div>
+
+            <div class="customize-controls">
+              <div class="color-picker-block">
+                <span class="field-label">Cor</span>
+                <div id="modal-color-picker" class="color-picker"></div>
+              </div>
+
+              <div class="custom-group">
+                <span class="field-label">Modelo</span>
+                <div id="modal-body-picker" class="pill-picker"></div>
+              </div>
+
+              <div class="custom-group">
+                <span class="field-label">Chapéu / Cabelo</span>
+                <div id="modal-acc-picker" class="pill-picker"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button id="btn-save-customize" class="btn btn-primary" type="button">
+              Salvar / Confirmar
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- TELA 1: LOBBY -->
       <section id="screen-lobby" class="screen active">
-        <button id="btn-mute-lobby" class="btn-mute" type="button" aria-label="Alternar som" title="Som / Mudo">
+        <button id="btn-mute-lobby" class="btn-mute btn-mute-floating" type="button" aria-label="Alternar som" title="Som / Mudo">
           <span class="mute-icon"></span>
         </button>
         <div class="lobby-wrapper">
@@ -74,25 +111,14 @@
                 </div>
               </div>
 
-              <div class="color-picker-block">
-                <span class="field-label">Cor do seu Bumper</span>
-                <div id="lobby-color-picker" class="color-picker"></div>
+              <div class="lobby-custom-bar">
+                <button id="btn-open-customize" class="btn btn-secondary hidden" type="button">
+                  Personalizar Bumper
+                </button>
+                <p id="guest-ranking-note" class="hint-text guest-note hidden">
+                  Modo Convidado: você joga com esfera aleatória e não pontua no ranking oficial. Entre com Google para personalizar e pontuar.
+                </p>
               </div>
-
-              <div class="custom-row">
-                <div class="custom-group">
-                  <span class="field-label">Modelo</span>
-                  <div id="lobby-body-picker" class="pill-picker"></div>
-                </div>
-                <div class="custom-group">
-                  <span class="field-label">Chapéu / Cabelo</span>
-                  <div id="lobby-acc-picker" class="pill-picker"></div>
-                </div>
-              </div>
-
-              <p id="guest-ranking-note" class="hint-text guest-note hidden">
-                Modo Convidado: você joga normalmente, mas apenas contas Google pontuam no ranking oficial.
-              </p>
 
               <hr class="divider" />
 
@@ -127,8 +153,9 @@
               <div class="controls-info controls-desktop">
                 <span><strong>WASD</strong> Mover</span>
                 <span><strong>Espaço</strong> Pular</span>
-                <span><strong>Ctrl / E / Botão Dir.</strong> Dash</span>
-                <span><strong>F / Clique Esq.</strong> Poder</span>
+                <span><strong>Ctrl / E</strong> Dash</span>
+                <span><strong>F</strong> Poder</span>
+                <span><strong>C</strong> Câmera</span>
               </div>
               <div class="controls-info controls-touch">
                 <span><strong>Joystick</strong> Mover 360°</span>
@@ -168,19 +195,16 @@
             Aguardando pelo menos 2 jogadores...
           </p>
 
-          <div class="color-picker-block waiting-colors">
-            <span class="field-label">Escolha sua cor (exclusiva na sala)</span>
-            <div id="waiting-color-picker" class="color-picker"></div>
-            <div class="custom-row">
-              <div class="custom-group">
-                <span class="field-label">Modelo</span>
-                <div id="waiting-body-picker" class="pill-picker"></div>
-              </div>
-              <div class="custom-group">
-                <span class="field-label">Chapéu / Cabelo</span>
-                <div id="waiting-acc-picker" class="pill-picker"></div>
-              </div>
-            </div>
+          <div class="waiting-toolbar">
+            <button id="btn-waiting-customize" class="btn btn-secondary btn-sm hidden" type="button">
+              Personalizar Bumper
+            </button>
+            <button id="btn-voice-mic-wait" class="btn btn-secondary btn-sm" type="button">
+              Mic: Off
+            </button>
+            <button id="btn-voice-listen-wait" class="btn btn-secondary btn-sm" type="button">
+              Ouvir Voz: On
+            </button>
           </div>
 
           <ul id="waiting-players" class="player-list"></ul>
@@ -198,36 +222,51 @@
 
       <!-- TELA 3: HUD DA ARENA 3D -->
       <section id="screen-hud" class="screen hud-layer">
-        <button id="btn-exit-training" class="btn btn-secondary btn-exit-training hidden" type="button">
-          Sair do Treino
-        </button>
-        <button id="btn-camera-mode" class="btn btn-secondary btn-camera-mode" type="button">
-          Câmera: Arena
-        </button>
-        <button id="btn-mute-hud" class="btn-mute btn-mute-hud" type="button" aria-label="Alternar som" title="Som / Mudo">
-          <span class="mute-icon"></span>
-        </button>
-        <div class="hud-top">
-          <div class="hud-pill">
-            <span>Vivos</span>
-            <strong id="hud-alive">0/0</strong>
+        <div class="hud-top-bar">
+          <div class="hud-left">
+            <button id="btn-exit-training" class="btn btn-secondary btn-sm hidden" type="button">
+              Sair do Treino
+            </button>
           </div>
-          <div class="hud-pill hud-timer">
-            <span>Tempo</span>
-            <strong id="hud-timer">01:30</strong>
+
+          <div class="hud-center">
+            <div class="hud-pill">
+              <span>Vivos</span>
+              <strong id="hud-alive">0/0</strong>
+            </div>
+            <div class="hud-pill hud-timer">
+              <span>Tempo</span>
+              <strong id="hud-timer">01:30</strong>
+            </div>
+            <div class="hud-pill">
+              <span>Sala</span>
+              <strong id="hud-room">----</strong>
+            </div>
           </div>
-          <div class="hud-pill">
-            <span>Sala</span>
-            <strong id="hud-room">----</strong>
+
+          <div class="hud-right">
+            <button id="btn-voice-mic" class="btn btn-secondary btn-sm" type="button" title="Ativar/Desativar Microfone">
+              Mic: Off
+            </button>
+            <button id="btn-voice-listen" class="btn btn-secondary btn-sm" type="button" title="Ouvir/Silenciar Voz">
+              Voz: On
+            </button>
+            <button id="btn-camera-mode" class="btn btn-secondary btn-sm" type="button" title="Alternar Câmera (C)">
+              Câmera: Arena
+            </button>
+            <button id="btn-mute-hud" class="btn-mute" type="button" aria-label="Alternar som" title="Som / Mudo">
+              <span class="mute-icon"></span>
+            </button>
           </div>
         </div>
 
-        <div id="hud-warning" class="hud-warning hidden">
-          CUIDADO! Anel externo caindo em instantes!
-        </div>
-
-        <div id="hud-eliminated" class="hud-eliminated hidden">
-          Você foi eliminado! Assistindo...
+        <div class="hud-alerts">
+          <div id="hud-warning" class="hud-warning hidden">
+            CUIDADO! Anel externo caindo em instantes!
+          </div>
+          <div id="hud-eliminated" class="hud-eliminated hidden">
+            Você foi eliminado! Assistindo...
+          </div>
         </div>
 
         <div class="hud-bottom">

@@ -116,4 +116,12 @@ export class NetworkClient {
   sendInput({ move, jump, dash, usePower = false }) {
     this.send('input', { move, jump, dash, usePower });
   }
+
+  sendVoiceSignal(type, targetId, payload = {}) {
+    this.send(type, { targetId, ...payload });
+  }
+
+  sendVoiceSpeaking(speaking) {
+    this.send('voice_speaking', { speaking: Boolean(speaking) });
+  }
 }

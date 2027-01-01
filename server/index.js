@@ -131,7 +131,26 @@ function resolveAvailableColor(room, requestedColorId, excludePlayerId = null) {
   return firstFree || COLOR_PALETTE[0];
 }
 
-function sanitizeCustomization(raw, room, excludePlayerId = null) {
+function sanitizeCustomization(raw, room, excludePlayerId = null, isGuest = false) {
+  if (isGuest) {
+    const randomPool = COLOR_PALETTE.filter((c) => {
+      for (const p of room.players.values()) {
+        if (p.id !== excludePlayerId && !p.disconnected && p.customization.colorId === c.id) {
+          return false;
+        }
+      }
+      return true;
+    });
+    const pick =
+      randomPool.length > 0
+        ? randomPool[Math.floor(Math.random() * randomPool.length)]
+        : resolveAvailableColor(room, null, excludePlayerId);
+    return {
+      colorId: pick.id,
+      bodyType: 'sphere',
+      accessoryId: 'none',
+    };
+  }
   const chosenColor = resolveAvailableColor(room, raw?.colorId, excludePlayerId);
   const bodyType = VALID_BODY_TYPES.has(raw?.bodyType) ? raw.bodyType : 'bumper';
   const accessoryId = VALID_ACCESSORIES.has(raw?.accessoryId) ? raw.accessoryId : 'none';
@@ -195,10 +214,10 @@ function findOrCreatePublicRoom() {
 }
 
 function createPlayerState(id, name, room, auth = {}, customizationRaw = {}) {
-  const customization = sanitizeCustomization(customizationRaw, room);
-  const colorObj = getColorById(customization.colorId) || COLOR_PALETTE[0];
   const isGuest = auth?.isGuest !== false || !auth?.accountId;
   const accountId = !isGuest ? String(auth.accountId).slice(0, 128) : null;
+  const customization = sanitizeCustomization(customizationRaw, room, null, isGuest);
+  const colorObj = getColorById(customization.colorId) || COLOR_PALETTE[0];
 
   return {
     id,
@@ -1037,6 +1056,12 @@ wss.on('connection', (ws) => {
         if (!room || room.state !== 'waiting') return;
         const player = room.players.get(playerId);
         if (!player) return;
+        if (player.isGuest) {
+          sendToClient(ws, 'error', {
+            message: 'Entre com Google para personalizar seu Bumper.',
+          });
+          return;
+        }
 
         const requestedColorId = data.customization?.colorId;
         const chosen = getColorById(requestedColorId);
@@ -1054,9 +1079,42 @@ wss.on('connection', (ws) => {
           return;
         }
 
-        player.customization = sanitizeCustomization(data.customization, room, playerId);
+        player.customization = sanitizeCustomization(data.customization, room, playerId, false);
         player.color = chosen.hex;
         broadcastRoom(room, 'room_update', serializeRoomLobby(room));
+        break;
+      }
+
+      case 'voice_offer':
+      case 'voice_answer':
+      case 'voice_ice': {
+        const room = meta.roomId ? rooms.get(meta.roomId) : null;
+        if (!room || !data.targetId) return;
+        for (const [targetWs, targetMeta] of clients.entries()) {
+          if (
+            targetMeta.roomId === room.id &&
+            targetMeta.playerId === data.targetId &&
+            targetWs.readyState === targetWs.OPEN
+          ) {
+            sendToClient(targetWs, data.type, {
+              fromId: playerId,
+              offer: data.offer,
+              answer: data.answer,
+              candidate: data.candidate,
+            });
+            break;
+          }
+        }
+        break;
+      }
+
+      case 'voice_speaking': {
+        const room = meta.roomId ? rooms.get(meta.roomId) : null;
+        if (!room) return;
+        broadcastRoom(room, 'voice_speaking', {
+          playerId,
+          speaking: Boolean(data.speaking),
+        });
         break;
       }
 

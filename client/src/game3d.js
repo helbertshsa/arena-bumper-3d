@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildAvatarGroup } from './avatar3d.js';
 
 const DEFAULT_RING_RADII = [12, 9.5, 7, 4.5, 2.5];
 const RING_COLORS = [0x1e293b, 0x26354d, 0x334155, 0x3b4d66, 0x475569];
@@ -18,6 +19,7 @@ const GAME_KEY_CODES = new Set([
   'ControlRight',
   'KeyE',
   'KeyF',
+  'KeyC',
 ]);
 
 function lerpAngle(current, target, alpha) {
@@ -28,9 +30,10 @@ function lerpAngle(current, target, alpha) {
 }
 
 export class Game3D {
-  constructor(container, onInput) {
+  constructor(container, onInput, onCameraModeChange = null) {
     this.container = container;
     this.onInput = onInput;
+    this.onCameraModeChange = onCameraModeChange;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070d1a);
@@ -64,6 +67,7 @@ export class Game3D {
     this.rings = [];
     this.ringRadii = [...DEFAULT_RING_RADII];
     this.currentRingIndex = 0;
+    this.currentRadius = DEFAULT_RING_RADII[0];
     this.warningRingIndex = -1;
     this.buildArena(this.ringRadii);
 
@@ -103,6 +107,7 @@ export class Game3D {
         this.camYaw = local.group.rotation.y;
       }
     }
+    this.onCameraModeChange?.(this.cameraMode);
     return this.cameraMode;
   }
 
@@ -261,6 +266,7 @@ export class Game3D {
 
   resetArena(radii = DEFAULT_RING_RADII) {
     this.currentRingIndex = 0;
+    this.currentRadius = radii[0] || DEFAULT_RING_RADII[0];
     this.warningRingIndex = -1;
     this.clearOrbs();
     this.buildArena(radii);
@@ -283,10 +289,52 @@ export class Game3D {
       if (p.wifiSprite) {
         p.wifiSprite.material.dispose();
       }
+      if (p.micSprite) {
+        p.micSprite.material.dispose();
+      }
       p.dashHalo.geometry.dispose();
       p.dashHalo.material.dispose();
     }
     this.players.clear();
+  }
+
+  getMicActiveTexture() {
+    if (this.micActiveTexture) return this.micActiveTexture;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.beginPath();
+    ctx.arc(64, 64, 48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // Ícone de microfone
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.roundRect(52, 30, 24, 40, 12);
+    ctx.fill();
+
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(64, 58, 22, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(64, 80);
+    ctx.lineTo(64, 96);
+    ctx.moveTo(48, 96);
+    ctx.lineTo(80, 96);
+    ctx.stroke();
+
+    this.micActiveTexture = new THREE.CanvasTexture(canvas);
+    return this.micActiveTexture;
   }
 
   getWifiOffTexture() {
@@ -329,170 +377,12 @@ export class Game3D {
     return this.wifiOffTexture;
   }
 
-  createAccessoryMesh(accessoryId, colorHex) {
-    if (!accessoryId || accessoryId === 'none') return null;
-
-    const accGroup = new THREE.Group();
-
-    if (accessoryId === 'cap') {
-      const capMat = new THREE.MeshStandardMaterial({
-        color: 0xef4444,
-        roughness: 0.45,
-      });
-      const crown = new THREE.Mesh(
-        new THREE.SphereGeometry(0.27, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-        capMat
-      );
-      crown.castShadow = true;
-      accGroup.add(crown);
-
-      const brim = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.05, 0.26),
-        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5 })
-      );
-      brim.position.set(0, 0.02, 0.22);
-      accGroup.add(brim);
-    } else if (accessoryId === 'crown') {
-      const goldMat = new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
-        emissive: 0x78350f,
-        emissiveIntensity: 0.35,
-        metalness: 0.65,
-        roughness: 0.25,
-      });
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 10), goldMat);
-      base.position.y = 0.06;
-      accGroup.add(base);
-
-      for (let i = 0; i < 4; i++) {
-        const ang = (i / 4) * Math.PI * 2;
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 4), goldMat);
-        spike.position.set(Math.cos(ang) * 0.17, 0.18, Math.sin(ang) * 0.17);
-        accGroup.add(spike);
-      }
-    } else if (accessoryId === 'mohawk') {
-      const mohawkMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(colorHex).offsetHSL(0.45, 0.1, 0.05),
-        roughness: 0.35,
-      });
-      for (let i = -1; i <= 1; i++) {
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24 - Math.abs(i) * 0.05, 0.16), mohawkMat);
-        fin.position.set(0, 0.12, i * 0.14);
-        accGroup.add(fin);
-      }
-    } else if (accessoryId === 'pompadour') {
-      const hairMat = new THREE.MeshStandardMaterial({
-        color: 0x1e1b4b,
-        roughness: 0.45,
-      });
-      const puff = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.34), hairMat);
-      puff.position.set(0, 0.1, 0.08);
-      puff.rotation.x = -0.2;
-      accGroup.add(puff);
-    }
-
-    return accGroup;
-  }
-
-  buildPlayerAvatar(pData) {
-    const group = new THREE.Group();
-    const bodyType = pData.customization?.bodyType || 'bumper';
-    const accessoryId = pData.customization?.accessoryId || 'none';
-    const mainColor = new THREE.Color(pData.color);
-
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: mainColor,
-      roughness: 0.28,
-      metalness: 0.22,
-    });
-
-    const visorMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.15,
-      metalness: 0.7,
-    });
-
-    let headTopY = 0.56;
-
-    if (bodyType === 'bumper') {
-      // Para-choque envolvente de borracha escura
-      const bumperGeom = new THREE.TorusGeometry(0.44, 0.1, 8, 22);
-      bumperGeom.rotateX(Math.PI / 2);
-      const bumperMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.7,
-        metalness: 0.15,
-      });
-      const bumperMesh = new THREE.Mesh(bumperGeom, bumperMat);
-      bumperMesh.position.y = -0.22;
-      bumperMesh.castShadow = true;
-      group.add(bumperMesh);
-
-      // Chassi do carrinho
-      const chassisMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.46, 0.24, 18),
-        bodyMat
-      );
-      chassisMesh.position.y = -0.14;
-      chassisMesh.castShadow = true;
-      group.add(chassisMesh);
-
-      // Cabeça / piloto
-      const driverMesh = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 10), bodyMat);
-      driverMesh.position.y = 0.14;
-      driverMesh.castShadow = true;
-      group.add(driverMesh);
-
-      // Visor / farol frontal indicando direção
-      const visorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.13, 0.16), visorMat);
-      visorMesh.position.set(0, 0.16, 0.22);
-      group.add(visorMesh);
-
-      const headlight = new THREE.Mesh(
-        new THREE.BoxGeometry(0.32, 0.07, 0.08),
-        new THREE.MeshStandardMaterial({
-          color: 0xfef08a,
-          emissive: 0xfacc15,
-          emissiveIntensity: 0.85,
-        })
-      );
-      headlight.position.set(0, -0.12, 0.48);
-      group.add(headlight);
-
-      headTopY = 0.36;
-    } else {
-      // Esfera / Cápsula clássica
-      const bodyMesh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.38, 0.44, 6, 14),
-        bodyMat
-      );
-      bodyMesh.position.y = 0.1;
-      bodyMesh.castShadow = true;
-      group.add(bodyMesh);
-
-      const visorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.22), visorMat);
-      visorMesh.position.set(0, 0.28, 0.3);
-      visorMesh.castShadow = true;
-      group.add(visorMesh);
-
-      headTopY = 0.62;
-    }
-
-    const accMesh = this.createAccessoryMesh(accessoryId, pData.color);
-    if (accMesh) {
-      accMesh.position.y = headTopY;
-      group.add(accMesh);
-    }
-
-    return group;
-  }
-
   setMatchPlayers(playersList, localPlayerId) {
     this.clearPlayers();
     this.localPlayerId = localPlayerId;
 
     for (const pData of playersList) {
-      const group = this.buildPlayerAvatar(pData);
+      const group = buildAvatarGroup(pData);
 
       const wifiMat = new THREE.SpriteMaterial({
         map: this.getWifiOffTexture(),
@@ -504,6 +394,17 @@ export class Game3D {
       wifiSprite.scale.set(0.85, 0.85, 0.85);
       wifiSprite.visible = Boolean(pData.disconnected);
       group.add(wifiSprite);
+
+      const micMat = new THREE.SpriteMaterial({
+        map: this.getMicActiveTexture(),
+        transparent: true,
+        depthTest: false,
+      });
+      const micSprite = new THREE.Sprite(micMat);
+      micSprite.position.set(0, 1.4, 0);
+      micSprite.scale.set(0.76, 0.76, 0.76);
+      micSprite.visible = false;
+      group.add(micSprite);
 
       group.position.set(pData.x, pData.y, pData.z);
       group.rotation.y = pData.yaw || 0;
@@ -538,6 +439,7 @@ export class Game3D {
         colorHex: pData.color,
         group,
         wifiSprite,
+        micSprite,
         shadow,
         dashHalo,
         targetPos: new THREE.Vector3(pData.x, pData.y, pData.z),
@@ -590,6 +492,15 @@ export class Game3D {
     if (p.wifiSprite) {
       p.wifiSprite.visible = true;
     }
+    if (p.micSprite) {
+      p.micSprite.visible = false;
+    }
+  }
+
+  setPlayerSpeaking(playerId, speaking) {
+    const p = this.players.get(playerId);
+    if (!p || !p.micSprite) return;
+    p.micSprite.visible = Boolean(speaking) && p.alive && !p.disconnected;
   }
 
   syncOrbs(orbsList = []) {
@@ -746,6 +657,9 @@ export class Game3D {
     }
 
     const currentRadius = state.currentRadius;
+    if (typeof currentRadius === 'number') {
+      this.currentRadius = currentRadius;
+    }
 
     for (const sp of state.players) {
       const p = this.players.get(sp.id);
@@ -822,6 +736,8 @@ export class Game3D {
     });
 
     window.addEventListener('keydown', (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!this.active) return;
 
       if (GAME_KEY_CODES.has(e.code) || e.ctrlKey) {
@@ -842,6 +758,9 @@ export class Game3D {
       }
       if (e.code === 'KeyF') {
         this.usePowerQueued = true;
+      }
+      if (e.code === 'KeyC' && !e.repeat) {
+        this.toggleCameraMode();
       }
     });
 
@@ -1058,7 +977,7 @@ export class Game3D {
       p.dashHalo.scale.setScalar(p.dashReady ? 1 + Math.sin(elapsed * 5) * 0.05 : 0.85);
     }
 
-    // Câmera (Aérea padrão ou 3ª Pessoa suave)
+    // Câmera (Aérea com zoom dinâmico conforme anéis ativos ou 3ª Pessoa suave)
     const localPlayer = this.players.get(this.localPlayerId);
     const useThirdPerson =
       this.active &&
@@ -1067,10 +986,22 @@ export class Game3D {
       localPlayer.alive &&
       !localPlayer.disconnected;
 
-    let desiredCamPos = this.baseCameraPos;
+    const maxR = this.ringRadii[0] || 12;
+    const zoomScale = this.active
+      ? Math.max(0.48, Math.min(1.05, 0.44 + (this.currentRadius / maxR) * 0.58))
+      : 1.0;
+
+    let desiredCamPos = new THREE.Vector3(
+      this.baseCameraPos.x * zoomScale,
+      this.baseCameraPos.y * zoomScale,
+      this.baseCameraPos.z * zoomScale
+    );
     let desiredLook = new THREE.Vector3(0, 0, 0);
 
-    if (useThirdPerson) {
+    if (!this.active) {
+      // Movimento sutil da câmera no fundo do lobby
+      desiredCamPos.x = Math.sin(elapsed * 0.14) * 3.5;
+    } else if (useThirdPerson) {
       this.camYaw = lerpAngle(this.camYaw, localPlayer.group.rotation.y, Math.min(1, dt * 4.2));
       const dist = 7.2;
       const height = 4.6;
